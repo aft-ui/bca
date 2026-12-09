@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4a1f72">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BCA">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>BCA 蛋白定量計算</title>
+<meta name="claude:search" content="A BCA protein assay calculator for phone or tablet that works offline. Enter the experiment name and date, paste standard and sample OD readings, and get the linear standard curve, slope, intercept and R squared, each sample's protein concentration and the sample, lysis buffer and loading dye volumes, then export an A4 PDF report. Styled like a purple-to-green BCA plate with a live standard curve chart.">
+<style>
+/* VOICE work tool for the bench: clinical, fast, readable with gloves on a tablet
+   IDEA a row of BCA wells, apple-green reagent turning violet as protein rises
+   PICTURE the live standard curve, standards as violet dots, samples as green diamonds on the line
+   COLOUR white / night violet-black ground, BCA violet #5b2a86 dominant, reagent green #7cc47f support, rose #d63a6e for warnings
+   TYPE system CJK sans (works offline), tabular figures
+   LAYOUT violet header band with fit figures; experiment + paste; chart left + standards right; samples full width; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#130d1a);--ink:light-dark(#1d1626,#efe9f5);--mute:light-dark(#6c6478,#a99fb6);--vio:light-dark(#5b2a86,#b689e0);--band:light-dark(#4a1f72,#2a1740);--grn:light-dark(#3f9a45,#7cc47f);--warn:light-dark(#c42c5f,#ff7aa3);--line:light-dark(#e4dcec,#33283f);--panel:light-dark(#f8f5fb,#1b1325);--field:light-dark(#ffffff,#100a16)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Microsoft JhengHei","PingFang TC","Noto Sans TC","Heiti TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--band);color:#fff;padding-top:max(clamp(20px,3vw,40px),calc(env(safe-area-inset-top,0px) + 12px))}
+header .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end}
+h1{font-weight:700;font-size:clamp(28px,4.2vw,42px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.sub{margin:6px 0 0;color:#d9c8ec;font-size:15px}
+.figs{display:flex;flex-wrap:wrap;gap:8px 28px}
+.fg b{display:block;font-weight:500;font-size:clamp(26px,3.6vw,38px);line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fg span{font-size:13px;color:#d9c8ec}
+.fg.bad b{color:#ffb3c9}
+.wells{display:flex;gap:6px;margin-top:14px;grid-column:1/-1;flex-wrap:wrap}
+.well{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 -4px 0 rgba(0,0,0,.18),inset 0 3px 0 rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.25)}
+.well.off{opacity:.3}
+button{font-weight:500;font-size:15px;font-family:inherit;min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--vio);background:transparent;color:var(--vio);cursor:pointer}
+button.pri{background:var(--vio);color:var(--bg)}
+button:hover{background:color-mix(in srgb,var(--vio) 12%,transparent)}
+button.pri:hover{background:color-mix(in srgb,var(--vio) 85%,#000)}
+button:disabled{opacity:.5;cursor:wait}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--grn);outline-offset:2px}
+input,select,textarea{font-size:16px;font-family:inherit;color:var(--ink);background:var(--field);border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px;width:100%}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--vio)}
+textarea{min-height:110px;font-size:15px}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+h2{font-size:21px;line-height:1.2;margin:0 0 10px}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-size:14px;fill:var(--mute);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{font-weight:500;font-size:13px;color:var(--mute);text-align:right;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td input{min-width:76px}
+td.nm input{min-width:110px}
+.out{font-weight:500;font-size:17px}
+.x{border:0;color:var(--mute);min-height:40px;padding:4px 10px;font-size:20px}
+.tag{font-size:13px;color:var(--warn);display:block;white-space:normal;text-align:right}
+.ok{color:var(--grn)}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:12px;margin-bottom:14px}
+.set label,.lab{font-size:13px;color:var(--mute);display:block}
+.exp{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
+.exp input{font-size:18px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.row select{width:auto}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.msg{min-height:1.5em;font-size:14px;color:var(--grn);margin:8px 0 0}
+.msg.err{color:var(--warn)}
+.stack2{margin-top:24px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}header .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fig{min-height:280px}th,td{padding:5px 3px}td input{min-width:64px}td.nm input{min-width:90px}.panel{padding:12px}.exp{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.well{transition:background .4s}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div><h1>BCA 蛋白定量計算</h1><p class="sub" id="eq">標準曲線 y = ax + b</p></div>
+  <div class="figs">
+    <div class="fg"><b id="fA">–</b><span>斜率 a</span></div>
+    <div class="fg"><b id="fB">–</b><span>截距 b</span></div>
+    <div class="fg" id="fRw"><b id="fR">–</b><span>R²</span></div>
+  </div>
+  <div class="wells" id="wells" aria-label="標準品孔顏色"></div>
+</div></header>
+
+<main class="band"><div class="wrap">
+  <div class="panel">
+    <h2>1. 這次實驗</h2>
+    <div class="exp">
+      <div><label class="lab" for="name">實驗名稱（批次）</label><input id="name" placeholder="例：細胞株 A 處理 24hr"></div>
+      <div><label class="lab" for="date">日期</label><input id="date" type="date"></div>
+    </div>
+    <div class="row"><button id="newRun">開始新實驗（清空 OD）</button><button id="demo">載入範例</button></div>
+  </div>
+
+  <div class="panel stack2">
+    <h2>2. 貼上 OD</h2>
+    <p class="note" style="margin-top:0">從 Excel 或酵素標示儀複製一欄或一列 OD 貼上；連同上一列的濃度或樣品名稱一起複製（兩列）也可以。空白格代表沒有讀值。</p>
+    <textarea id="paste" placeholder="例：&#10;0	2	4	6	8	10&#10;0.058	0.121	0.180		0.298	0.355"></textarea>
+    <div class="row">
+      <select id="pasteTo" aria-label="貼到哪裡"><option value="std">貼到標準品</option><option value="smp">貼到樣品</option></select>
+      <button class="pri" id="doPaste">套用貼上</button>
+    </div>
+    <p id="msg" class="msg" role="status"></p>
+  </div>
+
+  <div class="grid stack2">
+    <div class="panel"><h2>標準曲線</h2><div class="fig"><svg id="chart" role="img" aria-label="標準曲線圖"></svg></div></div>
+    <div class="panel">
+      <h2>標準品</h2>
+      <div class="row" style="margin:0 0 8px"><label for="unit" class="lab">標準品單位</label><input id="unit" style="width:8em"></div>
+      <div class="scroll"><table><thead><tr><th>使用</th><th>濃度</th><th>OD</th><th>回算</th><th>誤差</th><th></th></tr></thead><tbody id="stdB"></tbody></table></div>
+      <div class="row"><button id="addStd">＋ 標準品</button></div>
+      <p class="note">取消勾選可排除離群點；同一格可輸入多個重複 OD（用空格或逗號分隔），會自動取平均。</p>
+    </div>
+  </div>
+
+  <section class="panel stack2">
+    <h2>樣品濃度與上樣量</h2>
+    <div class="set">
+      <div><label for="vol">每孔樣品體積 (µL)</label><input id="vol" type="number" inputmode="decimal" step="any"></div>
+      <div><label for="dil">稀釋倍數</label><input id="dil" type="number" inputmode="decimal" step="any"></div>
+      <div><label for="amt">每孔蛋白量 (µg)</label><input id="amt" type="number" inputmode="decimal" step="any"></div>
+      <div><label for="tot">樣品＋RIPA 總體積 (µL)</label><input id="tot" type="number" inputmode="decimal" step="any"></div>
+      <div><label for="dye">4X dye (µL)</label><input id="dye" type="number" inputmode="decimal" step="any"></div>
+    </div>
+    <div class="scroll"><table><thead><tr><th>樣品</th><th>OD</th><th id="hC">濃度</th><th>樣品 µL</th><th>RIPA µL</th><th>dye µL</th><th></th></tr></thead><tbody id="smpB"></tbody></table></div>
+    <div class="row"><button id="addSmp">＋ 樣品</button></div>
+    <p class="note">濃度 = (OD − b) ÷ a × 稀釋倍數 ÷ 每孔樣品體積（標準品單位若已是濃度，如 µg/mL，體積填 1）；樣品 µL = 蛋白量 ÷ 濃度；RIPA = 總體積 − 樣品 µL。輸入會自動保存在這台裝置。</p>
+  </section>
+
+  <section class="panel stack2">
+    <h2>3. 匯出</h2>
+    <div class="row" style="margin-top:0"><button class="pri" id="pdf">匯出 PDF（A4）</button><button id="copy">複製結果（可貼回 Excel）</button></div>
+    <p id="msg2" class="msg" role="status"></p>
+    <textarea id="copyBox" hidden readonly></textarea>
+  </section>
+</div></main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='bca-calc-v2';
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const t=new Date();return`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`};
+const DEMO={name:'範例實驗',date:'',unit:'µg',vol:2,dil:1,amt:20,tot:20,dye:8,
+  std:[[0,'0.058'],[2,'0.121'],[4,'0.180'],[6,'0.237'],[8,'0.298'],[10,'0.355']].map(([c,od])=>({c:String(c),od,on:od!==''})),
+  smp:[['樣品 A','0.165'],['樣品 B','0.210'],['樣品 C','0.192'],['樣品 D','0.248'],['樣品 E','0.150']].map(([n,od])=>({n,od}))};
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!Array.isArray(S.std))S=JSON.parse(JSON.stringify(DEMO));
+if(!S.date)S.date=today();
+if(S.name==null)S.name='';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(String(v??'').trim());return isFinite(n)?n:NaN};
+const odVal=s=>{const a=String(s??'').split(/[\s,;，]+/).map(num).filter(isFinite);return a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN};
+const f=(v,d)=>isFinite(v)?v.toFixed(d):'–';
+const FIELDS=['name','date','unit','vol','dil','amt','tot','dye'];
+let fit=null;
+
+function compute(){
+  const pts=S.std.filter(p=>p.on).map(p=>[num(p.c),odVal(p.od)]).filter(([x,y])=>isFinite(x)&&isFinite(y));
+  fit=null;
+  if(pts.length>=2){
+    const n=pts.length,mx=pts.reduce((s,p)=>s+p[0],0)/n,my=pts.reduce((s,p)=>s+p[1],0)/n;
+    let sxy=0,sxx=0,syy=0;for(const[x,y]of pts){sxy+=(x-mx)*(y-my);sxx+=(x-mx)**2;syy+=(y-my)**2}
+    if(sxx>0){const a=sxy/sxx,b=my-a*mx;let ss=0;for(const[x,y]of pts)ss+=(y-(a*x+b))**2;fit={a,b,r2:syy>0?1-ss/syy:1,n}}
+  }
+}
+const toC=od=>fit&&fit.a?(od-fit.b)/fit.a:NaN;
+
+// one place for every derived number: the page and the PDF both read this
+function results(){
+  compute();
+  const u=S.unit||'',cu=u.includes('/')?u:u+'/µL';
+  const std=S.std.map(p=>{const od=odVal(p.od),c=num(p.c),bc=toC(od),used=p.on&&isFinite(od)&&isFinite(c);return{c:p.c,od,used,bc:isFinite(od)?bc:NaN,dv:c>0&&isFinite(bc)?(bc-c)/c*100:NaN}});
+  const vol=num(S.vol)||1,dil=num(S.dil)||1,amt=num(S.amt),tot=num(S.tot),dye=num(S.dye);
+  const sc=std.filter(s=>s.used).map(s=>num(s.c));
+  const cmax=sc.length?Math.max(...sc):NaN,cmin=sc.length?Math.min(...sc):NaN;
+  const smp=S.smp.map(p=>{
+    const od=odVal(p.od),wc=toC(od),c=wc*dil/vol,v=amt/c,r=tot-v;let warn='';
+    if(isFinite(wc)&&wc>cmax)warn='超出標準範圍，請再稀釋';
+    else if(isFinite(wc)&&wc<cmin)warn='低於標準範圍';
+    if(isFinite(r)&&r<0)warn='樣品不足：總體積放不下';
+    if(isFinite(c)&&c<=0)warn='濃度 ≤ 0';
+    const ok=isFinite(v)&&c>0;
+    return{n:p.n,od,wc,c,v:ok?v:NaN,r:ok?Math.max(r,0):NaN,dye:ok&&isFinite(dye)?dye:NaN,warn};
+  });
+  return{u,cu,std,smp,vol,dil,amt,tot,dye};
+}
+
+function wellColor(od,lo,hi){
+  const t=isFinite(od)&&hi>lo?Math.min(1,Math.max(0,(od-lo)/(hi-lo))):0;
+  const g=[124,196,127],v=[91,42,134];
+  return`rgb(${g.map((c,i)=>Math.round(c+(v[i]-c)*t)).join(',')})`;
+}
+
+function renderStd(){
+  $('stdB').innerHTML=S.std.map((p,i)=>`<tr><td><input type="checkbox" id="on${i}" data-i="${i}" data-k="on" ${p.on?'checked':''} aria-label="使用標準品 ${i+1}"></td>
+  <td><input id="c${i}" data-i="${i}" data-k="c" inputmode="decimal" value="${esc(p.c)}" aria-label="濃度"></td>
+  <td><input id="o${i}" data-i="${i}" data-k="od" inputmode="decimal" value="${esc(p.od)}" aria-label="OD"></td>
+  <td class="out" id="bc${i}"></td><td id="dv${i}"></td>
+  <td><button class="x" data-del="std" data-i="${i}" aria-label="刪除">×</button></td></tr>`).join('');
+}
+function renderSmp(){
+  $('smpB').innerHTML=S.smp.map((p,i)=>`<tr><td class="nm"><input id="n${i}" data-i="${i}" data-k="n" value="${esc(p.n)}" aria-label="樣品名稱"></td>
+  <td><input id="so${i}" data-i="${i}" data-k="od" inputmode="decimal" value="${esc(p.od)}" aria-label="OD"></td>
+  <td class="out" id="sc${i}"></td><td class="out" id="sv${i}"></td><td class="out" id="sr${i}"></td><td class="out" id="sd${i}"></td>
+  <td><button class="x" data-del="smp" data-i="${i}" aria-label="刪除">×</button></td></tr>`).join('');
+}
+function renderAll(){
+  for(const k of FIELDS)$(k).value=S[k]??'';
+  renderStd();renderSmp();update();
+}
+
+function update(){
+  const R=results();
+  $('hC').textContent='濃度 ('+R.cu+')';
+  if(fit){
+    $('fA').textContent=f(fit.a,4);$('fB').textContent=f(fit.b,4);$('fR').textContent=f(fit.r2,4);
+    $('eq').textContent=`y = ${f(fit.a,4)}x ${fit.b<0?'−':'+'} ${f(Math.abs(fit.b),4)}　（${fit.n} 點）`;
+    $('fRw').classList.toggle('bad',fit.r2<0.99);
+  }else{for(const k of['fA','fB','fR'])$(k).textContent='–';$('eq').textContent='至少需要 2 個標準品';$('fRw').classList.remove('bad')}
+  const ods=R.std.map(s=>s.od).filter(isFinite),lo=Math.min(...ods),hi=Math.max(...ods);
+  $('wells').innerHTML=R.std.map(s=>`<div class="well${s.used?'':' off'}" style="background:${wellColor(s.od,lo,hi)}" title="${esc(s.c)}"></div>`).join('');
+  R.std.forEach((s,i)=>{
+    $('bc'+i).textContent=isFinite(s.od)?f(s.bc,3):'';
+    $('dv'+i).innerHTML=isFinite(s.dv)?`<span class="${Math.abs(s.dv)>15?'tag':'ok'}">${s.dv>0?'+':''}${s.dv.toFixed(1)}%</span>`:'';
+  });
+  R.smp.forEach((s,i)=>{
+    $('sc'+i).innerHTML=isFinite(s.c)?f(s.c,3)+(s.warn?`<span class="tag">${s.warn}</span>`:''):'';
+    $('sv'+i).textContent=isFinite(s.v)?f(s.v,2):'';$('sr'+i).textContent=isFinite(s.r)?f(s.r,2):'';$('sd'+i).textContent=isFinite(s.dye)?f(s.dye,1):'';
+  });
+  draw();save();
+}
+
+// chart geometry shared by the SVG on screen and the canvas in the PDF
+function chartModel(W,H,small){
+  const L=small?44:56,Rm=16,T=18,B=40;
+  const all=S.std.map(p=>[num(p.c),odVal(p.od),p.on]).filter(([x,y])=>isFinite(x)&&isFinite(y));
+  const sm=S.smp.map(p=>[toC(odVal(p.od)),odVal(p.od)]).filter(([x,y])=>isFinite(x)&&isFinite(y));
+  if(!all.length)return null;
+  const xm=Math.max(...all.map(p=>p[0]),...sm.map(p=>p[0]))*1.05||1,ym=Math.max(...all.map(p=>p[1]),...sm.map(p=>p[1]))*1.1||1;
+  const X=x=>L+x/xm*(W-L-Rm),Y=y=>H-B-y/ym*(H-T-B);
+  const step=v=>{const r=v/(small?4:6),p=10**Math.floor(Math.log10(r)),m=r/p;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*p};
+  const yt=[],xt=[];for(let v=0;v<=ym+1e-9;v+=step(ym))yt.push(v);for(let v=0;v<=xm+1e-9;v+=step(xm))xt.push(v);
+  return{L,Rm,T,B,W,H,all,sm,xm,ym,X,Y,yt,xt};
+}
+const s=$('chart');
+function draw(){
+  const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+  const m=chartModel(W,H,W<520);
+  if(!m){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">輸入標準品 OD 後顯示曲線</text>`;return}
+  const{L,Rm,T,B,X,Y,xm}=m;let g='';
+  for(const v of m.yt)g+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+5}" text-anchor="end">${+v.toFixed(3)}</text>`;
+  for(const v of m.xt)g+=`<text x="${X(v)}" y="${H-B+22}" text-anchor="middle">${+v.toFixed(3)}</text>`;
+  g+=`<text x="${W-Rm}" y="${H-4}" text-anchor="end">濃度 ${esc(S.unit)}</text><text x="${L}" y="${T-4}">OD</text>`;
+  if(fit)g+=`<line x1="${X(0)}" y1="${Y(fit.b)}" x2="${X(xm)}" y2="${Y(fit.a*xm+fit.b)}" stroke="var(--vio)" stroke-width="2.5" stroke-linecap="round"/>`;
+  g+=m.all.map(([x,y,on])=>on?`<circle cx="${X(x)}" cy="${Y(y)}" r="7" fill="var(--vio)" stroke="var(--panel)" stroke-width="2"/>`:`<circle cx="${X(x)}" cy="${Y(y)}" r="6" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="3 2"/>`).join('');
+  g+=m.sm.map(([x,y])=>`<path d="M${X(x)} ${Y(y)-8}l7 8-7 8-7-8z" fill="var(--grn)" stroke="var(--panel)" stroke-width="1.5"/>`).join('');
+  if(fit)g+=`<text x="${W-Rm}" y="${Y(m.ym)+20}" text-anchor="end" style="fill:var(--vio);font-weight:500">R² = ${f(fit.r2,4)}</text>`;
+  s.innerHTML=g;
+}
+const ro=new ResizeObserver(draw);ro.observe(s);
+
+function onEdit(e){
+  const t=e.target,i=+t.dataset.i,k=t.dataset.k;if(!k)return;
+  const arr=t.closest('#stdB')?S.std:S.smp;
+  arr[i][k]=t.type==='checkbox'?t.checked:t.value;
+  update();
+}
+for(const id of['stdB','smpB']){$(id).addEventListener('input',onEdit);$(id).addEventListener('change',onEdit)}
+document.addEventListener('click',e=>{const d=e.target.dataset?.del;if(!d)return;S[d].splice(+e.target.dataset.i,1);d==='std'?renderStd():renderSmp();update()});
+for(const k of FIELDS)$(k).addEventListener('input',()=>{S[k]=$(k).value;update()});
+$('addStd').onclick=()=>{S.std.push({c:'',od:'',on:true});renderStd();update();$('c'+(S.std.length-1)).focus()};
+$('addSmp').onclick=()=>{S.smp.push({n:'S'+(S.smp.length+1),od:''});renderSmp();update();$('n'+(S.smp.length-1)).focus()};
+$('newRun').onclick=()=>{S.std.forEach(p=>{p.od='';p.on=true});S.smp.forEach(p=>p.od='');S.name='';S.date=today();renderAll();msg('已清空 OD，保留濃度、樣品名稱與設定。請先填實驗名稱');$('name').focus()};
+$('demo').onclick=()=>{S=JSON.parse(JSON.stringify(DEMO));S.date=today();renderAll();msg('已載入範例（虛構數據）')};
+function msg(t,err,id='msg'){$(id).textContent=t;$(id).className='msg'+(err?' err':'')}
+
+// ---- paste ----
+const isNum=v=>v!==''&&v!=null&&/^\s*-?(\d+\.?\d*|\.\d+)(e-?\d+)?\s*$/i.test(String(v));
+function textToGrid(t){
+  const lines=t.replace(/\r/g,'').replace(/^\s*\n+|\n\s*$/g,'').split('\n');
+  const sep=/\t/.test(t)?'\t':/[,;]/.test(t)?/[,;]/:/\s+/;
+  return lines.map(l=>l.split(sep).map(c=>c.trim()));
+}
+function gridToPairs(g){
+  if(!g.length||g.every(r=>r.every(c=>c==='')))return[];
+  if(g.length===2&&Math.max(g[0].length,g[1].length)>2){
+    const[a,b]=g,n=Math.max(a.length,b.length),st=!isNum(b[0])&&b[0]!==''?1:0,out=[];
+    for(let j=st;j<n;j++){const h=(a[j]??'').trim(),v=(b[j]??'').trim();if(h!==''||v!=='')out.push([h,v])}
+    return out;
+  }
+  if(g.length>1&&g.every(r=>r.filter(c=>c!=='').length<=1))return g.map(r=>[null,r.find(c=>c!=='')??'']);
+  if(g.length===1)return g[0].filter(c=>c!=='').map(v=>[null,v]);
+  return g.filter(r=>r.length>=2).map(r=>[r[0],r[r.length-1]]);
+}
+$('doPaste').onclick=()=>{
+  const pairs=gridToPairs(textToGrid($('paste').value)),to=$('pasteTo').value;
+  if(!pairs.length){msg('沒有讀到數字',true);return}
+  if(to==='std'){
+    if(pairs.every(p=>p[0]===null)){pairs.forEach((p,i)=>{S.std[i]=S.std[i]||{c:'',od:'',on:true};S.std[i].od=p[1];S.std[i].on=p[1]!==''})}
+    else S.std=pairs.filter(p=>isNum(p[0])).map(([c,od])=>({c,od:od??'',on:isNum(od)}));
+  }else{
+    if(pairs.every(p=>p[0]===null))S.smp=pairs.map((p,i)=>({n:S.smp[i]?.n??'S'+(i+1),od:p[1]}));
+    else S.smp=pairs.map(([n,od],i)=>({n:n||'S'+(i+1),od:od??''}));
+  }
+  renderAll();
+  const miss=to==='std'?S.std.filter(p=>!isNum(p.od)).map(p=>p.c):[];
+  msg(`已匯入 ${pairs.length} 筆${to==='std'?'標準品':'樣品'}`+(miss.length?`；濃度 ${miss.join('、')} 沒有 OD，已排除`:''));
+};
+
+// ---- PDF report: drawn on canvas, wrapped in a hand-written PDF (no library, works offline) ----
+const FF='"Microsoft JhengHei","PingFang TC","Noto Sans TC","Heiti TC",sans-serif';
+const C={vio:'#5b2a86',band:'#4a1f72',grn:'#3f9a45',warn:'#c42c5f',ink:'#1d1626',mute:'#6c6478',line:'#e4dcec',soft:'#f4eef9',off:'#f1f0f2',wbg:'#fbe7ee'};
+function buildPages(){
+  const R=results();
+  const PW=794,PH=1123,SC=2,M=48,pages=[];let g,y;
+  const page=()=>{const cv=document.createElement('canvas');cv.width=PW*SC;cv.height=PH*SC;g=cv.getContext('2d');g.scale(SC,SC);g.fillStyle='#fff';g.fillRect(0,0,PW,PH);pages.push(cv);y=M};
+  const T=(t,x,yy,o={})=>{g.font=`${o.w||400} ${o.s||13}px ${FF}`;g.fillStyle=o.c||C.ink;g.textAlign=o.a||'left';g.textBaseline=o.b||'alphabetic';g.fillText(String(t),x,yy)};
+  const fitT=(t,x,yy,max,o={})=>{let sz=o.s||13;t=String(t);g.font=`${o.w||400} ${sz}px ${FF}`;while(g.measureText(t).width>max&&sz>9){sz-=.5;g.font=`${o.w||400} ${sz}px ${FF}`}
+    while(g.measureText(t).width>max&&t.length>1)t=t.slice(0,-2)+'…';T(t,x,yy,{...o,s:sz})};
+  const need=h=>{if(y+h>PH-60)page()};
+  const sec=(t,h=40)=>{need(42+h);T(t,M,y+18,{s:17,w:700,c:C.vio});g.fillStyle=C.vio;g.fillRect(M,y+27,PW-2*M,1.5);y+=42};
+  const hTable=(rows,style)=>{
+    const n=rows[0].v.length,per=8,LW=124,CW=(PW-2*M-LW)/per,RH=28;
+    for(let s0=0;s0<Math.max(n,1);s0+=per){
+      const k=Math.max(1,Math.min(per,n-s0)),w=LW+k*CW;need(rows.length*RH+16);
+      rows.forEach((r,ri)=>{
+        const ry=y+ri*RH;
+        if(ri===0){g.fillStyle=C.soft;g.fillRect(M,ry,w,RH)}
+        fitT(r.l,M+8,ry+RH/2,LW-12,{b:'middle',s:12,w:700,c:ri===0?C.vio:C.mute});
+        for(let j=0;j<k&&s0+j<n;j++){
+          const st=style?.(s0+j,ri)||{},cx=M+LW+j*CW;
+          if(st.bg&&ri>0){g.fillStyle=st.bg;g.fillRect(cx,ry,CW,RH)}
+          fitT(r.v[s0+j]??'',cx+CW-8,ry+RH/2,CW-12,{a:'right',b:'middle',s:13,w:ri===0||st.w?700:400,c:st.c||C.ink});
+        }
+        g.fillStyle=C.line;g.fillRect(M,ry+RH-1,w,1);
+      });
+      y+=rows.length*RH+16;
+    }
+  };
+  const nm=S.name||'（未命名實驗）',dd=(S.date||today()).replace(/-/g,'');
+  page();
+  g.fillStyle=C.band;g.fillRect(0,0,PW,104);
+  T(dd+' BCA',M,50,{s:30,w:700,c:'#fff'});fitT(nm,M,82,PW-2*M-200,{s:16,c:'#e6d8f3'});
+  const now=new Date();T(`匯出 ${now.getFullYear()}/${pad(now.getMonth()+1)}/${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,PW-M,82,{a:'right',s:12,c:'#e6d8f3'});
+  y=132;
+  // 1 curve
+  sec('標準曲線');
+  const cw=450,ch=270,m=chartModel(cw,ch,false);
+  g.save();g.translate(M,y);
+  if(m){
+    g.strokeStyle=C.line;g.lineWidth=1;
+    for(const v of m.yt){g.beginPath();g.moveTo(m.L,m.Y(v));g.lineTo(cw-m.Rm,m.Y(v));g.stroke();T(+v.toFixed(3),m.L-8,m.Y(v)+4,{a:'right',s:12,c:C.mute})}
+    for(const v of m.xt)T(+v.toFixed(3),m.X(v),ch-m.B+20,{a:'center',s:12,c:C.mute});
+    T('濃度 '+(S.unit||''),cw-m.Rm,ch-4,{a:'right',s:12,c:C.mute});T('OD',m.L,m.T-4,{s:12,c:C.mute});
+    if(fit){g.strokeStyle=C.vio;g.lineWidth=2.5;g.lineCap='round';g.beginPath();g.moveTo(m.X(0),m.Y(fit.b));g.lineTo(m.X(m.xm),m.Y(fit.a*m.xm+fit.b));g.stroke()}
+    for(const[x,yy,on]of m.all){g.beginPath();g.arc(m.X(x),m.Y(yy),on?6.5:5.5,0,7);if(on){g.fillStyle=C.vio;g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke()}else{g.setLineDash([3,2]);g.strokeStyle=C.mute;g.lineWidth=2;g.stroke();g.setLineDash([])}}
+    for(const[x,yy]of m.sm){const px=m.X(x),py=m.Y(yy);g.beginPath();g.moveTo(px,py-8);g.lineTo(px+7,py);g.lineTo(px,py+8);g.lineTo(px-7,py);g.closePath();g.fillStyle=C.grn;g.fill();g.strokeStyle='#fff';g.lineWidth=1.5;g.stroke()}
+  }else T('沒有標準品 OD',cw/2,ch/2,{a:'center',c:C.mute});
+  g.restore();
+  const rx=M+cw+28;let ry=y+8;
+  if(fit){
+    T('y = '+f(fit.a,4)+'x '+(fit.b<0?'− ':'+ ')+f(Math.abs(fit.b),4),rx,ry+18,{s:18,w:700,c:C.vio});ry+=46;
+    for(const[l,v,big]of[['斜率 a',f(fit.a,4)],['截距 b',f(fit.b,4)],['R²',f(fit.r2,4),1],['使用點數',fit.n+' 點']]){T(l,rx,ry,{s:12,c:C.mute});T(v,rx,ry+(big?30:24),{s:big?28:20,w:700,c:big&&fit.r2<0.99?C.warn:C.ink});ry+=big?52:44}
+    if(fit.r2<0.99)T('R² < 0.99，建議檢查標準品',rx,ry-8,{s:12,c:C.warn});
+  }else T('至少需要 2 個標準品',rx,ry+18,{s:15,c:C.warn});
+  g.fillStyle=C.vio;g.beginPath();g.arc(rx+6,y+ch-6,5.5,0,7);g.fill();T('標準品',rx+18,y+ch-2,{s:12,c:C.mute});
+  g.fillStyle=C.grn;g.beginPath();g.moveTo(rx+88,y+ch-13);g.lineTo(rx+94,y+ch-6);g.lineTo(rx+88,y+ch+1);g.lineTo(rx+82,y+ch-6);g.closePath();g.fill();T('樣品',rx+100,y+ch-2,{s:12,c:C.mute});
+  y+=ch+20;
+  // 2 standards
+  sec('標準品',4*28);
+  hTable([{l:`STD (${R.u})`,v:R.std.map(s=>s.c)},{l:'OD',v:R.std.map(s=>isFinite(s.od)?f(s.od,3):'—')},{l:`回算 (${R.u})`,v:R.std.map(s=>isFinite(s.bc)?f(s.bc,3):'—')},{l:'誤差',v:R.std.map(s=>isFinite(s.dv)?(s.dv>0?'+':'')+s.dv.toFixed(1)+'%':'—')}],
+    (j,ri)=>!R.std[j].used?{bg:C.off,c:'#a7a2ad'}:ri===3&&Math.abs(R.std[j].dv)>15?{c:C.warn,w:1}:{});
+  if(R.std.some(s=>!s.used)){need(22);T('灰色欄：未納入回歸（已排除或沒有 OD）',M,y-2,{s:12,c:C.mute});y+=18}
+  // 3 samples
+  sec('樣品濃度與上樣量',6*28);
+  const amt=isFinite(R.amt)?+R.amt.toFixed(2):'';
+  hTable([{l:'樣品',v:R.smp.map(s=>s.n)},{l:'OD',v:R.smp.map(s=>f(s.od,3))},{l:`換算 (${R.cu})`,v:R.smp.map(s=>f(s.c,3))},{l:`${amt}ug (µL)`,v:R.smp.map(s=>f(s.v,2))},{l:'RIPA (µL)',v:R.smp.map(s=>f(s.r,2))},{l:'4Xdye (µL)',v:R.smp.map(s=>f(s.dye,1))}],
+    (j,ri)=>R.smp[j].warn&&ri>=1?{bg:C.wbg,c:ri===2?C.warn:C.ink,w:ri===2}:{});
+  const warns=R.smp.filter(s=>s.warn);
+  if(warns.length){for(const w of warns){need(20);fitT(`⚠ ${w.n}：${w.warn}`,M,y,PW-2*M,{s:12,c:C.warn});y+=20}y+=6}
+  // 4 parameters
+  sec('計算參數',100);
+  const P=[['每孔樣品體積',R.vol+' µL'],['稀釋倍數',R.dil+' 倍'],['每孔蛋白量',S.amt+' µg'],['樣品＋RIPA 總體積',S.tot+' µL'],['4X dye',S.dye+' µL'],['標準品單位',R.u]];
+  const pw=(PW-2*M)/6;
+  P.forEach(([l,v],i)=>{const cx=M+i*pw;fitT(l,cx,y+12,pw-8,{s:12,c:C.mute});fitT(v,cx,y+34,pw-8,{s:16,w:700})});
+  y+=60;
+  for(const t of['濃度 = (OD − b) ÷ a × 稀釋倍數 ÷ 每孔樣品體積','樣品 µL = 每孔蛋白量 ÷ 濃度　　RIPA µL = 總體積 − 樣品 µL']){need(22);T(t,M,y,{s:13});y+=22}
+  pages.forEach((cv,i)=>{const c2=cv.getContext('2d');c2.font=`400 11px ${FF}`;c2.fillStyle=C.mute;c2.textBaseline='alphabetic';c2.textAlign='left';c2.fillText(`${dd} BCA　${nm}`,M,PH-28);c2.textAlign='right';c2.fillText(`第 ${i+1} / ${pages.length} 頁`,PW-M,PH-28)});
+  return pages;
+}
+function pdfFromCanvases(cvs){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const put=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
+  const obj=(n,body)=>{offs[n]=len;put(`${n} 0 obj\n`);for(const b of[].concat(body))put(b);put('\nendobj\n')};
+  put('%PDF-1.4\n');put(new Uint8Array([37,226,227,207,211,10]));
+  const n=cvs.length,kids=cvs.map((_,i)=>`${3+i*3} 0 R`).join(' ');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`);
+  cvs.forEach((cv,i)=>{
+    const p=3+i*3,bin=atob(cv.toDataURL('image/jpeg',0.92).split(',')[1]),jpg=new Uint8Array(bin.length);
+    for(let k=0;k<bin.length;k++)jpg[k]=bin.charCodeAt(k);
+    const cs='q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+    obj(p,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${p+2} 0 R >> >> /Contents ${p+1} 0 R >>`);
+    obj(p+1,[`<< /Length ${cs.length} >>\nstream\n`,cs,'\nendstream']);
+    obj(p+2,[`<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`,jpg,'\nendstream']);
+  });
+  const total=3+n*3,xref=len;
+  put(`xref\n0 ${total}\n0000000000 65535 f \n`+offs.slice(1,total).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join(''));
+  put(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+async function saveFile(name,blob){
+  const host=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;
+  if(host){
+    try{await host.save({filename:name,data:blob});msg('已匯出 '+name,0,'msg2')}
+    catch(e){msg(e&&e.code==='declined'?'已取消匯出':'匯出失敗：'+(e&&(e.message||e.code)),e&&e.code!=='declined','msg2')}
+    return;
+  }
+  // iPhone / iPad (incl. home-screen app): hand the PDF to the share sheet -> Save to Files, AirDrop, LINE...
+  const file=typeof File==='function'?new File([blob],name,{type:'application/pdf'}):null;
+  if(file&&matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:name});msg('已匯出 '+name,0,'msg2')}
+    catch(e){msg(e&&e.name==='AbortError'?'已取消匯出':'匯出失敗：'+(e&&e.message),e&&e.name!=='AbortError','msg2')}
+    return;
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);msg('已匯出 '+name+'（在下載資料夾）',0,'msg2');
+}
+$('pdf').onclick=async()=>{
+  const b=$('pdf');b.disabled=true;msg('產生中…',0,'msg2');
+  try{const blob=pdfFromCanvases(buildPages());await saveFile(`${(S.date||today()).replace(/-/g,'')} BCA.pdf`,blob)}
+  catch(e){msg('產生 PDF 失敗：'+e.message,true,'msg2')}
+  b.disabled=false;
+};
+
+$('copy').onclick=async()=>{
+  const R=results();
+  const rows=[[`${(S.date||'').replace(/-/g,'')} BCA`,S.name],[],['樣品','OD','濃度 ('+R.cu+')','樣品 µL','RIPA µL','dye µL']];
+  R.smp.forEach(s=>rows.push([s.n,f(s.od,3),f(s.c,3),f(s.v,2),f(s.r,2),f(s.dye,1)]));
+  if(fit)rows.push([],['y = ax + b','a',f(fit.a,5),'b',f(fit.b,5),'R²',f(fit.r2,5)]);
+  const t=rows.map(r=>r.join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(t);msg('已複製，可直接貼到 Excel',0,'msg2')}
+  catch(e){const b=$('copyBox');b.hidden=false;b.value=t;b.select();msg('無法自動複製，請長按下方文字框全選複製',true,'msg2')}
+};
+
+renderAll();
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
